@@ -6,6 +6,7 @@ license = "MIT"
 modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "KubeJS: Mod Modifications"
+logoFile = "logo.png"
 authors = "WizardG"
 description = '''
 Change how other mods behave from KubeJS scripts.
