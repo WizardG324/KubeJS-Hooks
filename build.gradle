@@ -23,6 +23,7 @@ configurations {
 
 def runBase = providers.gradleProperty('modModificationsRunDir').getOrElse('run')
 def gameTestDir = file("${runBase}/gametest")
+def clientTestDir = file("${runBase}/clienttest")
 
 neoForge {
     version = neo_version
@@ -38,6 +39,13 @@ neoForge {
             gameDirectory = gameTestDir
             sourceSet = sourceSets.gametest
             systemProperty 'neoforge.enabledGameTestNamespaces', 'mmtest'
+        }
+        // Opens a game window, clicks through the condenser's modes and closes itself
+        clientTest {
+            type = 'client'
+            gameDirectory = clientTestDir
+            sourceSet = sourceSets.gametest
+            systemProperty 'mmtest.client', 'true'
         }
     }
 }
@@ -70,16 +78,30 @@ jar {
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
-def syncTestMods = tasks.register('syncTestMods', Sync) {
-    from tasks.named('jar')
-    from configurations.testMods
-    into "${gameTestDir}/mods"
+// Each test gets its own copy of the mods and scripts
+[runGameTestServer: gameTestDir, runClientTest: clientTestDir].each { run, dir ->
+    def mods = tasks.register("${run}Mods", Sync) {
+        from tasks.named('jar')
+        from configurations.testMods
+        into "${dir}/mods"
+    }
+    def scripts = tasks.register("${run}Scripts", Sync) {
+        from 'examples'
+        from 'gametest-kubejs'
+        into "${dir}/kubejs"
+    }
+
+    tasks.matching { it.name == run }.configureEach { dependsOn mods, scripts }
 }
 
-def syncTestScripts = tasks.register('syncTestScripts', Sync) {
-    from 'examples'
-    from 'gametest-kubejs'
-    into "${gameTestDir}/kubejs"
+tasks.matching { it.name == 'runClientTest' }.configureEach {
+    doFirst {
+        delete "${clientTestDir}/saves/mmtest", "${clientTestDir}/screenshots/mmtest.png"
+        // Skips the first-start screen, stays quiet, and keeps going when the window isn't focused
+        file("${clientTestDir}/options.txt").text = 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\nguiScale:3\n'
+    }
+    // The screenshot is the last step, so without one the window was closed early
+    doLast {
+        if (!file("${clientTestDir}/screenshots/mmtest.png").exists()) throw new GradleException('The client test did not finish')
+    }
 }
-
-tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn syncTestMods, syncTestScripts }

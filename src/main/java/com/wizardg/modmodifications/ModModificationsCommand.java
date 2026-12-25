@@ -121,6 +121,11 @@ final class ModModificationsCommand {
     }
 
     private static int listMethods(CommandSourceStack source, ClassNode node) {
+        if ((node.access & Opcodes.ACC_ENUM) != 0) {
+            line(source, Component.literal("  enum values: " + node.fields.stream().filter(f -> (f.access & Opcodes.ACC_ENUM) != 0)
+                    .map(f -> f.name).collect(Collectors.joining(", "))).withStyle(ChatFormatting.GRAY));
+        }
+
         for (MethodNode method : node.methods) {
             if ((method.access & (Opcodes.ACC_BRIDGE | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) continue;
 

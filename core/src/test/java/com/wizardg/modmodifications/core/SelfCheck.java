@@ -1,11 +1,14 @@
 package com.wizardg.modmodifications.core;
 
 import com.wizardg.mmtest.Sample;
+import com.wizardg.mmtest.SampleMode;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -172,12 +175,17 @@ public final class SelfCheck {
 
         checkEdgeCases();
         checkTooLarge();
+        checkEnums();
         System.out.println("Edge cases passed");
     }
 
     private static Class<?> modify(Map<String, List<Hook>> hooks) throws Exception {
+        return modify(Sample.class.getName(), hooks);
+    }
+
+    private static Class<?> modify(String name, Map<String, List<Hook>> hooks) throws Exception {
         ClassNode node = new ClassNode();
-        new ClassReader(Sample.class.getName()).accept(node, ClassReader.EXPAND_FRAMES);
+        new ClassReader(name).accept(node, ClassReader.EXPAND_FRAMES);
         HookInjector.apply(node, hooks.values().iterator().next());
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
         node.accept(writer);
@@ -185,7 +193,7 @@ public final class SelfCheck {
 
         return new ClassLoader(SelfCheck.class.getClassLoader()) {
             Class<?> define() {
-                return defineClass(Sample.class.getName(), bytes, 0, bytes.length);
+                return defineClass(name, bytes, 0, bytes.length);
             }
         }.define();
     }
@@ -270,6 +278,51 @@ public final class SelfCheck {
 
         assert load("function f() { return f() + 1 }; f()").isEmpty();
         assert warnings.stream().anyMatch(w -> w.contains("calls itself forever")) : warnings;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void checkEnums() throws Exception {
+        Map<String, List<Hook>> hooks = load("""
+                ModModifications.modify('com.wizardg.mmtest.SampleMode', cls => {
+                    cls.method('<clinit>').replace(10, 11)
+                    cls.addEnumValue('TURBO', 500, 1.5, true, 'x', 'fast').addEnumValue('PLAIN')
+                    cls.addEnumValue('NAMELESS', 10, 0, false, 'y', null)
+                    cls.addEnumValue('FAST')
+                    cls.addEnumValue('WRONG', 'text')
+                    cls.addEnumValue('FRACTION', 1.5, 1, true, 'x', 'a')
+                })
+                ModModifications.modify('com.wizardg.mmtest.SampleMode$Abstract', cls => cls.addEnumValue('B'))
+                ModModifications.modify('com.wizardg.mmtest.Sample', cls => cls.addEnumValue('B'))
+                """);
+        String name = SampleMode.class.getName();
+        Class<? extends Enum> type = (Class<? extends Enum>) modify(name, Map.of(name, hooks.get(name)));
+        Enum[] values = type.getEnumConstants();
+        assert Arrays.toString(values).equals("[SLOW, FAST, TURBO, PLAIN, NAMELESS]") : Arrays.toString(values);
+
+        for (int i = 0; i < values.length; i++) {
+            assert values[i].ordinal() == i && Enum.valueOf(type, values[i].name()) == values[i];
+            assert type.getField(values[i].name()).get(null) == values[i] && type.getField(values[i].name()).isEnumConstant();
+        }
+
+        // Maps and sets the enum builds for itself have the new values too
+        assert ((Map<?, ?>) type.getField("BY_NAME").get(null)).size() == 5;
+        assert EnumSet.allOf(type).size() == 5;
+        assert values[0].getClass().getMethod("describe").invoke(values[0]).equals("11 0.5 false a slow");
+        assert type.getMethod("describe").invoke(values[2]).equals("500 1.5 true x fast");
+        assert type.getMethod("describe").invoke(values[3]).equals("1 1.0 false - none");
+        assert type.getMethod("describe").invoke(values[4]).equals("10 0.0 false y null");
+        for (int i = 0; i < 4; i++) assert Hooks.APPLIED.equals(outcome(hooks, i)) : outcome(hooks, i);
+        assert outcome(hooks, 4).contains("already has a 'FAST'") : outcome(hooks, 4);
+        assert outcome(hooks, 5).contains("no constructor") && outcome(hooks, 6).contains("no constructor");
+
+        for (String other : List.of(name + "$Abstract", Sample.class.getName())) {
+            modify(other, Map.of(other, hooks.get(other)));
+            assert Hooks.outcome(other, hooks.get(other).getFirst()).contains("enum") : other;
+        }
+
+        for (String bad : List.of("'A B'", "''", "null", "'A', {}", "'A', undefined")) {
+            assert load("ModModifications.modify('a.B', c => c.addEnumValue(" + bad + "))").isEmpty() : bad;
+        }
     }
 
     // Hooks that push a method past Java's size limit are skipped, and the class still loads

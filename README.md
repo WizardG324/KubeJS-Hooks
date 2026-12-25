@@ -7,7 +7,7 @@ There are two halves:
 1. **`kubejs/mod_modifications/*.js`** says *where* to hook in. It's read while the game launches, so changes need a **full restart**.
 2. **`ModModifications.on(...)`** in your normal scripts says *what* to do. In server scripts, changes only need **`/reload`**.
 
-`examples/` has a working AE2 example that gives items and fluids custom Matter Condenser values.
+`examples/` has two working AE2 examples: custom Matter Condenser values for items and fluids, and a new condenser mode that makes nether stars.
 
 ## Where to hook in
 
@@ -34,6 +34,25 @@ ModModifications.modify('some.mod.ClassName', cls => {
 - `call`, `afterCall`, `constant` and `replace` affect every match in the method. Add `.at(2)` straight after one to change only the 2nd match: `cls.method('fill').replace(1000, 500).at(2)`. `find` shows how many there are, like `1000 (x3)`.
 - Use `$` for a class inside a class: `Outer$Inner`.
 - A plain name matches every method with that name. Add the descriptor to pick one: `'fill(II)V'`.
+
+## Adding a value to an enum
+
+Many mods keep fixed lists, such as a machine's modes, in an enum. `addEnumValue` adds one to the end:
+
+```js
+ModModifications.modify('some.mod.MachineMode', cls => {
+    cls.addEnumValue('TURBO')
+    cls.addEnumValue('SLOW', 20, 'slow')
+})
+```
+
+- Anything after the name goes to the enum's constructor: numbers, text, `true`/`false` or `null`. `find` shows an enum's values and what its constructors (`<init>`) take, after the name and number Java adds itself.
+- In normal scripts, use it like any other value: `Java.loadClass('some.mod.MachineMode').TURBO`.
+- The new value does nothing by itself. Use hooks to give it a result, icon or name, as in the `ae2_new_mode` example.
+- The server and all players need the same scripts, because games often send enum values as their place in the list.
+- Removing a value later can reset or break anything saved with it.
+- Some mods can't handle a value they don't know, and may crash when they reach it. Try it in a test world first.
+- Enums where every value has its own code can't be extended.
 
 ## What to do
 
@@ -90,4 +109,6 @@ Mistakes such as a wrong class or method name are skipped and shown as warnings 
 ## Building and testing
 
 - `gradlew build` makes the jar in `build/libs` and runs the quick self-check.
-- `gradlew runGameTestServer` tests the built jar in a real server with KubeJS and AE2. It runs in `run/`, set `modModificationsRunDir` in your own `~/.gradle/gradle.properties` to use another folder.
+- `gradlew runGameTestServer` tests the built jar in a real server with KubeJS and AE2.
+- `gradlew runClientTest` opens a game window for about half a minute, clicks through the condenser's modes and closes itself.
+- Both run in `run/`, set `modModificationsRunDir` in your own `~/.gradle/gradle.properties` to use another folder.

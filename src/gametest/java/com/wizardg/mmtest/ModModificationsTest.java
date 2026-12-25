@@ -1,6 +1,8 @@
 package com.wizardg.mmtest;
 
 import appeng.api.config.Actionable;
+import appeng.api.config.CondenserOutput;
+import appeng.api.config.Settings;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.blockentity.misc.CondenserBlockEntity;
@@ -12,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -86,6 +89,35 @@ public final class ModModificationsTest {
     }
 
     @GameTest(template = "empty")
+    public static void newCondenserMode(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, BuiltInRegistries.BLOCK.get(ResourceLocation.parse("ae2:condenser")));
+        CondenserBlockEntity condenser = helper.getBlockEntity(pos);
+        CondenserOutput mode = CondenserOutput.valueOf("NETHER_STAR");
+        Item component = BuiltInRegistries.ITEM.get(ResourceLocation.parse("ae2:cell_component_16k"));
+        condenser.getInternalInventory().setItemDirect(2, new ItemStack(component));
+
+        condenser.getConfigManager().putSetting(Settings.CONDENSER_OUTPUT, CondenserOutput.MATTER_BALLS);
+        condenser.addPower(256);
+        helper.assertTrue(!condenser.getInternalInventory().getStackInSlot(1).is(Items.NETHER_STAR), "other modes stay the same");
+        condenser.getInternalInventory().setItemDirect(1, ItemStack.EMPTY);
+
+        condenser.getConfigManager().putSetting(Settings.CONDENSER_OUTPUT, mode);
+        helper.assertTrue(condenser.getRequiredPower() == 4096, "the startup script sets the cost");
+        condenser.addPower(4095);
+        helper.assertTrue(condenser.getInternalInventory().getStackInSlot(1).isEmpty(), "nothing comes out early");
+        condenser.addPower(1);
+        helper.assertTrue(condenser.getInternalInventory().getStackInSlot(1).is(Items.NETHER_STAR), "the new mode makes nether stars");
+        expect(helper, condenser, 0, "making one uses up the power");
+
+        CompoundTag saved = condenser.saveWithoutMetadata(helper.getLevel().registryAccess());
+        condenser.getConfigManager().putSetting(Settings.CONDENSER_OUTPUT, CondenserOutput.TRASH);
+        condenser.loadWithComponents(saved, helper.getLevel().registryAccess());
+        helper.assertTrue(condenser.getConfigManager().getSetting(Settings.CONDENSER_OUTPUT) == mode, "the new mode is saved");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void commands(GameTestHelper helper) {
         // Makes sure the classes have loaded, whichever test runs first
         helper.setBlock(new BlockPos(1, 1, 1), BuiltInRegistries.BLOCK.get(ResourceLocation.parse("ae2:condenser")));
@@ -102,6 +134,8 @@ public final class ModModificationsTest {
         String method = run(helper, "find CondenserBlockEntity$FluidHandler#fill");
         contains(helper, method, "addPower");
         contains(helper, method, "fixed values: 0, 1000");
+        contains(helper, status, "NETHER_STAR new enum value (ae2_new_mode.js): applied");
+        contains(helper, run(helper, "find CondenserOutput"), "enum values: TRASH, MATTER_BALLS, SINGULARITY");
         contains(helper, run(helper, "find NoSuchThing"), "No mod class matches");
         helper.succeed();
     }

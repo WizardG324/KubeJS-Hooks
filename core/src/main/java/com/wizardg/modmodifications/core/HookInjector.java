@@ -68,7 +68,7 @@ final class HookInjector {
 
             // All at once, so 'fill' and 'fill(II)V' never land on each other's code
             List<Hook> methodHooks = hooks.stream()
-                    .filter(h -> Hook.matches(h.method(), original.name, original.desc)).toList();
+                    .filter(h -> h.kind() != Hook.Kind.ENUM_VALUE && Hook.matches(h.method(), original.name, original.desc)).toList();
             if (methodHooks.isEmpty()) continue;
 
             if ((original.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
@@ -80,11 +80,8 @@ final class HookInjector {
             }
 
             // Work on a copy so a failed hook leaves the mod's method untouched
-            MethodNode copy = new MethodNode(Opcodes.ASM9, original.access, original.name, original.desc,
-                    original.signature, original.exceptions.toArray(String[]::new));
-
             try {
-                original.accept(copy);
+                MethodNode copy = copy(original);
                 HookInjector injector = new HookInjector(copy);
                 injector.inject(methodHooks);
                 checkSize(copy);
@@ -100,13 +97,22 @@ final class HookInjector {
         }
 
         for (Hook hook : hooks) {
-            if (applied.contains(hook)) Hooks.applied(className, hook);
+            // After the replacements, so those never land on the new value's code
+            if (hook.kind() == Hook.Kind.ENUM_VALUE) EnumExtender.apply(node, hook);
+            else if (applied.contains(hook)) Hooks.applied(className, hook);
             else Hooks.skipped(className, hook, problems.getOrDefault(hook, "no method '" + hook.method() + "' in the class"));
         }
     }
 
+    static MethodNode copy(MethodNode original) {
+        MethodNode copy = new MethodNode(Opcodes.ASM9, original.access, original.name, original.desc,
+                original.signature, original.exceptions.toArray(String[]::new));
+        original.accept(copy);
+        return copy;
+    }
+
     // Throws MethodTooLargeException now, ModLauncher would only find out when it's too late to skip the hooks
-    private static void checkSize(MethodNode method) {
+    static void checkSize(MethodNode method) {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "SizeCheck", null, "java/lang/Object", null);
         MethodVisitor target = writer.visitMethod(method.access, method.name, method.desc, null, null);
@@ -191,7 +197,7 @@ final class HookInjector {
             case CALL, AFTER_CALL -> insn instanceof MethodInsnNode call && !call.name.startsWith("<")
                     && Hook.matches((String) hook.detail(), call.name, call.desc);
             case CONSTANT, REPLACE -> sameConstant(hook.detail(), constant(insn));
-            case BEFORE, AFTER -> false;
+            case BEFORE, AFTER, ENUM_VALUE -> false;
         }).toList();
 
         if (hook.at() > 0) {
@@ -435,18 +441,22 @@ final class HookInjector {
     }
 
     private InsnList code(Consumer<Gen> writer) {
+        return code(method, writer);
+    }
+
+    static InsnList code(MethodNode method, Consumer<Gen> writer) {
         MethodNode temp = new MethodNode(Opcodes.ASM9, method.access, method.name, method.desc, null, null);
         writer.accept(new Gen(temp));
         return temp.instructions;
     }
 
-    private static final class Gen extends GeneratorAdapter {
+    static final class Gen extends GeneratorAdapter {
         private Gen(MethodNode target) {
             super(Opcodes.ASM9, target, target.access, target.name, target.desc);
         }
 
         // GeneratorAdapter renumbers locals in visitVarInsn, these are already final
-        private void var(int opcode, int local) {
+        void var(int opcode, int local) {
             mv.visitVarInsn(opcode, local);
         }
     }

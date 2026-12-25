@@ -1,5 +1,7 @@
 package com.wizardg.modmodifications.core;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 // The `cls` object scripts get
@@ -14,6 +16,30 @@ public final class ClassModification {
 
     public MethodModification method(String method) {
         return new MethodModification(method);
+    }
+
+    // Adds a value to the end of an enum. `args` go to its constructor
+    public ClassModification addEnumValue(String name, Object... args) {
+        if (name == null || !name.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new IllegalArgumentException("Enum values are named like NEW_MODE, not " + name);
+        }
+
+        List<Object> values = new ArrayList<>();
+
+        // A lone null arrives as no array at all
+        for (Object arg : args == null ? new Object[]{null} : args) {
+            values.add(arg == null || arg instanceof Boolean ? arg : constantValue(arg));
+        }
+
+        hooks.add(new Hook(Hook.Kind.ENUM_VALUE, name, Collections.unmodifiableList(values), null, null, source, 0));
+        return this;
+    }
+
+    private static Object constantValue(Object value) {
+        if (value instanceof Number) return value;
+        if (value instanceof CharSequence) return value.toString();
+
+        throw new IllegalArgumentException("Fixed values must be a number or text, not " + value);
     }
 
     public final class MethodModification {
@@ -95,13 +121,6 @@ public final class ClassModification {
             last = hooks.size();
             hooks.add(hook);
             return this;
-        }
-
-        private static Object constantValue(Object value) {
-            if (value instanceof Number) return value;
-            if (value instanceof CharSequence) return value.toString();
-
-            throw new IllegalArgumentException("Fixed values must be a number or text, not " + value);
         }
     }
 }
