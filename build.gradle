@@ -1,0 +1,85 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.141'
+}
+
+group = mod_group_id
+version = mod_version
+base.archivesName = "kubejs-mod-modifications-${minecraft_version}"
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    maven {
+        url = 'https://cursemaven.com'
+        content { includeGroup 'curse.maven' }
+    }
+}
+
+sourceSets { gametest }
+
+configurations {
+    testMods { transitive = false }
+}
+
+def runBase = providers.gradleProperty('modModificationsRunDir').getOrElse('run')
+def gameTestDir = file("${runBase}/gametest")
+
+neoForge {
+    version = neo_version
+    addModdingDependenciesTo(sourceSets.gametest)
+
+    mods {
+        mmtest { sourceSet sourceSets.gametest }
+    }
+    runs {
+        // The real built jar goes in the mods folder, so this tests exactly what players get
+        gameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = gameTestDir
+            sourceSet = sourceSets.gametest
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'mmtest'
+        }
+    }
+}
+
+dependencies {
+    compileOnly project(':core')
+    jarJar project(':core')
+
+    compileOnly "curse.maven:kubejs-238086:${kubejs_file}"
+    compileOnly "curse.maven:rhino-416294:${rhino_file}"
+
+    gametestCompileOnly project(':core')
+    gametestCompileOnly "curse.maven:applied-energistics-2-223794:${ae2_file}"
+
+    testMods "curse.maven:kubejs-238086:${kubejs_file}"
+    testMods "curse.maven:rhino-416294:${rhino_file}"
+    testMods "curse.maven:applied-energistics-2-223794:${ae2_file}"
+    testMods "curse.maven:guideme-1173950:${guideme_file}"
+}
+
+processResources {
+    def props = [mod_id: mod_id, mod_version: mod_version, minecraft_version: minecraft_version]
+    inputs.properties props
+    filesMatching('META-INF/neoforge.mods.toml') { expand props }
+}
+
+jar {
+    from 'LICENSE'
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+def syncTestMods = tasks.register('syncTestMods', Sync) {
+    from tasks.named('jar')
+    from configurations.testMods
+    into "${gameTestDir}/mods"
+}
+
+def syncTestScripts = tasks.register('syncTestScripts', Sync) {
+    from 'examples'
+    from 'gametest-kubejs'
+    into "${gameTestDir}/kubejs"
+}
+
+tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn syncTestMods, syncTestScripts }

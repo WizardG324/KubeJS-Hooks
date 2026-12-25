@@ -1,0 +1,43 @@
+// Runs before the game loads, packed inside the main jar as a LIBRARY so NeoForge finds its ICoreMod service
+plugins {
+    id 'java-library'
+}
+
+group = mod_group_id
+version = mod_version
+base.archivesName = 'mod-modifications-core'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    maven { url = 'https://maven.neoforged.net/releases' }
+    maven { url = 'https://libraries.minecraft.net' }
+    mavenCentral()
+}
+
+// The game brings its own copies of all of these, so nothing here ends up in the jar
+dependencies {
+    compileOnly('net.neoforged.fancymodloader:loader:4.0.45') { transitive = false }
+    compileOnly('cpw.mods:modlauncher:11.0.3') { transitive = false }
+    compileOnly 'org.openjdk.nashorn:nashorn-core:15.4'
+    compileOnly 'org.ow2.asm:asm-commons:9.10.1'
+    compileOnly 'org.slf4j:slf4j-api:2.0.9'
+
+    testImplementation 'org.openjdk.nashorn:nashorn-core:15.4'
+    testImplementation 'org.ow2.asm:asm-commons:9.10.1'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.9'
+}
+
+jar {
+    manifest.attributes 'FMLModType': 'LIBRARY', 'Automatic-Module-Name': 'com.wizardg.modmodifications.core'
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+tasks.register('selfCheck', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.wizardg.modmodifications.core.SelfCheck'
+    enableAssertions = true
+}
+
+tasks.named('test') { enabled = false }
+check.dependsOn 'selfCheck'

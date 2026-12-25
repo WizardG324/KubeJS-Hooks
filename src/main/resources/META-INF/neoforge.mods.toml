@@ -1,0 +1,26 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "${mod_id}"
+version = "${mod_version}"
+displayName = "KubeJS: Mod Modifications"
+authors = "WizardG"
+description = '''
+Change how other mods behave from KubeJS scripts.
+'''
+
+[[dependencies.${mod_id}]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft_version}]"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "kubejs"
+type = "required"
+versionRange = "[2101.7.2,)"
+ordering = "AFTER"
+side = "BOTH"
