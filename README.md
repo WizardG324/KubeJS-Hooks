@@ -1,4 +1,4 @@
-# KubeJS: Mod Modifications
+# KubeJS Hooks
 
 Change how other mods behave from KubeJS scripts. Minecraft 1.21.1, NeoForge, KubeJS 7.
 

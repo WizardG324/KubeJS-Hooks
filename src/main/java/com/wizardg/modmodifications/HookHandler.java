@@ -36,7 +36,7 @@ final class HookHandler implements Hooks.Handler {
 
     @Override
     public void warn(String message) {
-        ScriptType.STARTUP.console.warn("[Mod Modifications] " + message);
+        ScriptType.STARTUP.console.warn("[KubeJS Hooks] " + message);
     }
 
     private static Object[] post(HookKubeEvent event) {
