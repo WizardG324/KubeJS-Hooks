@@ -2,6 +2,7 @@ package com.wizardg.modmodifications;
 
 import dev.latvian.mods.kubejs.event.KubeEvent;
 import dev.latvian.mods.rhino.Context;
+import java.util.Map;
 
 // What scripts get in `ModModifications.on(id, event => ...)`
 public final class HookKubeEvent implements KubeEvent {
@@ -10,11 +11,11 @@ public final class HookKubeEvent implements KubeEvent {
     public final Object self;
     // Values passed to the method, or to the inner call for call hooks. Assign to an entry to change it
     public final Object[] args;
-    // Call and afterCall hooks: values passed to the surrounding method
+    // Call, afterCall and field hooks: values passed to the surrounding method
     public final Object[] methodArgs;
-    // Call and afterCall hooks: the object the inner call is made on
+    // Call and afterCall hooks: the object the inner call is made on. Field hooks: the object holding the field
     public final Object target;
-    // The method's return value, the inner call's (afterCall) or the fixed value (constant). Assign to change it
+    // The method's return value, the inner call's (afterCall), the field's (readField, writeField) or the fixed value (constant). Assign to change it
     public Object result;
 
     // The first value scripts must not get, or null
@@ -39,5 +40,10 @@ public final class HookKubeEvent implements KubeEvent {
     // Reaches private fields and methods, e.g. event.access(event.self).get('storedPower')
     public PrivateAccess access(Context cx, Object object) {
         return new PrivateAccess(cx, object);
+    }
+
+    // Values scripts keep for an object, e.g. event.data(event.self).ticks = 1
+    public Map<String, Object> data(Object object) {
+        return ExtraData.of(object);
     }
 }

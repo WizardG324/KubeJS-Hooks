@@ -8,14 +8,25 @@ import java.util.List;
 public final class ClassModification {
     private final List<Hook> hooks;
     private final String source;
+    private final List<MethodModification> methods = new ArrayList<>();
 
     ClassModification(List<Hook> hooks, String source) {
         this.hooks = hooks;
         this.source = source;
     }
 
-    public MethodModification method(String method) {
-        return new MethodModification(method);
+    // `extra` is only there to explain the mistake of passing a hook's id here
+    public MethodModification method(String method, Object... extra) {
+        MethodModification modification = new MethodModification(method, extra);
+        methods.add(modification);
+        return modification;
+    }
+
+    // Methods the script picked without saying what to do with them
+    void warnUnused() {
+        for (MethodModification method : methods) {
+            if (method.last < 0) ScriptLoader.warn(source, method.line, method.unusedMessage());
+        }
     }
 
     // Adds a value to the end of an enum. `args` go to its constructor
@@ -44,10 +55,19 @@ public final class ClassModification {
 
     public final class MethodModification {
         private final String method;
+        private final Object[] extra;
+        private final int line = ScriptLoader.line(new Throwable());
         private int last = -1;
 
-        private MethodModification(String method) {
+        private MethodModification(String method, Object[] extra) {
             this.method = method;
+            this.extra = extra;
+        }
+
+        private String unusedMessage() {
+            if (extra == null || extra.length == 0) return "method('" + method + "') does nothing without a hook after it, like .before('my_id')";
+
+            return "method(...) only takes the method's name, so write method('" + method + "').before('" + extra[0] + "'), or use another hook";
         }
 
         // Runs before the method, can change its arguments or cancel it
@@ -70,12 +90,22 @@ public final class ClassModification {
             return add(Hook.Kind.AFTER_CALL, callName(call), id);
         }
 
-        // Limits the previous call, afterCall, constant or replace to one match, counted from 1
+        // Runs whenever this method reads that field, can change the value it gets
+        public MethodModification readField(String field, String id) {
+            return add(Hook.Kind.READ_FIELD, fieldName(field), id);
+        }
+
+        // Runs just before this method sets that field, can change the new value
+        public MethodModification writeField(String field, String id) {
+            return add(Hook.Kind.WRITE_FIELD, fieldName(field), id);
+        }
+
+        // Limits the previous hook to one match in the method, counted from 1
         public MethodModification at(int number) {
             Hook hook = last < 0 ? null : hooks.get(last);
 
             if (hook == null || hook.kind() == Hook.Kind.BEFORE || hook.kind() == Hook.Kind.AFTER) {
-                throw new IllegalArgumentException("at(...) goes after call, afterCall, constant or replace");
+                throw new IllegalArgumentException("at(...) goes after call, afterCall, readField, writeField, constant or replace");
             }
 
             if (number < 1) throw new IllegalArgumentException("at(...) counts from 1, not " + number);
@@ -88,6 +118,12 @@ public final class ClassModification {
             if (call.startsWith("<")) throw new IllegalArgumentException("Constructor calls can't be modified");
 
             return call;
+        }
+
+        private static String fieldName(String field) {
+            if (field == null || field.isBlank()) throw new IllegalArgumentException("Field hooks need the field's name");
+
+            return field;
         }
 
         // Runs whenever the method uses that fixed number or text, can change it

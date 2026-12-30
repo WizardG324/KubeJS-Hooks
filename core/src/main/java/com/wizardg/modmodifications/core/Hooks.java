@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +29,9 @@ public final class Hooks {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("ModModifications");
     private static final List<String> EARLY_WARNINGS = new ArrayList<>();
+    private static final List<String> WARNINGS = new CopyOnWriteArrayList<>();
+    // Mistakes in normal scripts, which /reload can fix
+    private static final List<String> RUN_WARNINGS = new CopyOnWriteArrayList<>();
     private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
     private static volatile Handler handler;
     private static volatile Map<String, List<Hook>> declared = Map.of();
@@ -57,7 +61,23 @@ public final class Hooks {
     }
 
     public static void warnOnce(String message) {
-        if (WARNED.add(message)) warn(message);
+        warnOnce(message, message);
+    }
+
+    private static void warnOnce(String key, String message) {
+        if (WARNED.add(key)) warn(message, RUN_WARNINGS);
+    }
+
+    // Everything that's still wrong, oldest first
+    public static List<String> warnings() {
+        List<String> all = new ArrayList<>(WARNINGS);
+        all.addAll(RUN_WARNINGS);
+        return all;
+    }
+
+    public static void scriptsReloaded() {
+        RUN_WARNINGS.clear();
+        WARNED.clear();
     }
 
     public static Map<String, List<Hook>> declared() {
@@ -94,6 +114,12 @@ public final class Hooks {
     }
 
     public static void warn(String message) {
+        warn(message, WARNINGS);
+    }
+
+    private static void warn(String message, List<String> warnings) {
+        warnings.add(message);
+
         synchronized (EARLY_WARNINGS) {
             if (handler != null) {
                 handler.warn(message);
@@ -180,10 +206,8 @@ public final class Hooks {
     }
 
     private static void warnWrongType(Object value, Class<?> type, String id, String outcome) {
-        if (WARNED.add(id + type.getName())) {
-            warn("Hook '" + id + "' gave " + (value == null ? "null" : value.getClass().getName())
-                    + " where " + type.getName() + " is needed, so " + outcome);
-        }
+        warnOnce(id + type.getName(), "Hook '" + id + "' gave " + (value == null ? "null" : value.getClass().getName())
+                + " where " + type.getName() + " is needed, so " + outcome);
     }
 
     private record HookKey(String className, Hook hook) {

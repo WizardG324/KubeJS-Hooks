@@ -6,6 +6,17 @@ public class Sample {
     public int capacity = 1000;
     public static final String LABEL = new String("old label");
 
+    public static long total;
+    public String tag = "a";
+
+    public String fields(Sample other, int x) {
+        total += x;
+        other.capacity = capacity + x;
+        other.tag = tag + x;
+
+        return other.capacity + tag + other.tag + total;
+    }
+
     public String describe(boolean on) {
         float rate = 0.1f;
         long big = 5_000_000_000L;

@@ -16,6 +16,7 @@ import org.objectweb.asm.commons.GeneratorAdapter;
 import org.objectweb.asm.commons.Method;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.IntInsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
@@ -136,6 +137,10 @@ final class HookInjector {
                 for (AbstractInsnNode insn : matches(hook, original)) injectCall(hook, (MethodInsnNode) insn);
             }
 
+            if (hook.kind() == Hook.Kind.WRITE_FIELD) {
+                for (AbstractInsnNode insn : matches(hook, original)) injectWriteField(hook, (FieldInsnNode) insn);
+            }
+
             if (hook.kind() == Hook.Kind.AFTER) {
                 applied.add(hook);
 
@@ -151,6 +156,10 @@ final class HookInjector {
         for (Hook hook : hooks.reversed()) {
             if (hook.kind() == Hook.Kind.AFTER_CALL) {
                 for (AbstractInsnNode insn : matches(hook, original)) injectAfterCall(hook, (MethodInsnNode) insn);
+            }
+
+            if (hook.kind() == Hook.Kind.READ_FIELD) {
+                for (AbstractInsnNode insn : matches(hook, original)) injectReadField(hook, (FieldInsnNode) insn);
             }
 
             if (hook.kind() == Hook.Kind.CONSTANT) {
@@ -196,6 +205,10 @@ final class HookInjector {
         List<AbstractInsnNode> found = original.stream().filter(insn -> switch (hook.kind()) {
             case CALL, AFTER_CALL -> insn instanceof MethodInsnNode call && !call.name.startsWith("<")
                     && Hook.matches((String) hook.detail(), call.name, call.desc);
+            case READ_FIELD -> (insn.getOpcode() == Opcodes.GETFIELD || insn.getOpcode() == Opcodes.GETSTATIC)
+                    && ((FieldInsnNode) insn).name.equals(hook.detail());
+            case WRITE_FIELD -> (insn.getOpcode() == Opcodes.PUTFIELD || insn.getOpcode() == Opcodes.PUTSTATIC)
+                    && ((FieldInsnNode) insn).name.equals(hook.detail());
             case CONSTANT, REPLACE -> sameConstant(hook.detail(), constant(insn));
             case BEFORE, AFTER, ENUM_VALUE -> false;
         }).toList();
@@ -336,6 +349,46 @@ final class HookInjector {
         }));
         method.instructions.insert(call, code(g -> filterValue(g, hook, Type.getReturnType(call.desc),
                 AFTER_CALL, () -> captured.loadContext(g))));
+    }
+
+    private void injectReadField(Hook hook, FieldInsnNode field) {
+        int target = newLocal(OBJECT);
+
+        method.instructions.insertBefore(field, code(g -> {
+            if (field.getOpcode() == Opcodes.GETFIELD) g.dup();
+            else g.visitInsn(Opcodes.ACONST_NULL);
+
+            g.var(Opcodes.ASTORE, target);
+        }));
+
+        method.instructions.insert(field, code(g -> filterField(g, hook, field, target)));
+    }
+
+    private void injectWriteField(Hook hook, FieldInsnNode field) {
+        Type type = Type.getType(field.desc);
+        boolean hasTarget = field.getOpcode() == Opcodes.PUTFIELD;
+        int value = newLocal(type);
+        int target = newLocal(OBJECT);
+
+        method.instructions.insertBefore(field, code(g -> {
+            g.var(type.getOpcode(Opcodes.ISTORE), value);
+            if (!hasTarget) g.visitInsn(Opcodes.ACONST_NULL);
+            g.var(Opcodes.ASTORE, target);
+
+            if (hasTarget) g.var(Opcodes.ALOAD, target);
+            g.var(type.getOpcode(Opcodes.ILOAD), value);
+            filterField(g, hook, field, target);
+        }));
+    }
+
+    // Scripts see a field like a call without values, made on the object that holds it
+    private void filterField(Gen g, Hook hook, FieldInsnNode field, int target) {
+        filterValue(g, hook, Type.getType(field.desc), AFTER_CALL, () -> {
+            g.var(Opcodes.ALOAD, argsLocal);
+            g.var(Opcodes.ALOAD, target);
+            g.push(0);
+            g.newArray(OBJECT);
+        });
     }
 
     // Moves what a call is about to use off the stack and into locals, plus an array for scripts

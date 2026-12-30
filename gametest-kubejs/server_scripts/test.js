@@ -51,6 +51,38 @@ ModModifications.on('test:per_power', event => {
     if (event.target.id == 'minecraft:lava') event.result *= 2
 })
 
+// Counts ticks per machine and gets faster every tick: 1, 2, 3...
+ModModifications.on('test:speed', event => {
+    const data = event.data(event.self)
+    data.ticks = (data.ticks || 0) + 1
+    data.empty = null
+    event.result = data.ticks
+})
+
+// Sees what the other hook kept, and stops the machine at 5
+ModModifications.on('test:progress', event => {
+    if (event.data(event.self).ticks != undefined && event.result > 5) event.result = 5
+    if (event.target != event.self) event.result = -1
+})
+
+// Static methods keep values on the class. Text and null can't hold any
+ModModifications.on('test:static_tick', event => {
+    const data = event.data(Java.loadClass('com.wizardg.mmtest.Machine'))
+    data.count = (data.count || 0) + 1
+    data.list = data.list || []
+    data.list.push('x')
+
+    const refused = [null, 'text', 5].filter(value => {
+        try {
+            event.data(value)
+            return false
+        } catch (e) {
+            return true
+        }
+    }).length
+    event.result = refused * 100 + data.count * 10 + data.list.length
+})
+
 // Handed a File, so this hook must never run
 ModModifications.on('test:file', event => { event.result = 'ESCAPED' })
 

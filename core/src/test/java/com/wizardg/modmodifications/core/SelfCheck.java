@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -55,16 +56,19 @@ public final class SelfCheck {
                 "constructor", "ModModifications.class.forName('java.lang.Runtime')",
                 "exit", "quit(); exit(3)",
                 "load", "load({name: 'x', script: '1'})",
-                "kubejs", "ModModifications.modify('dev.latvian.mods.kubejs.plugin.ClassFilter', c => {})",
-                "kubejs_slashes", "ModModifications.modify('dev/latvian/mods/rhino/Context', c => {})");
+                "kubejs", "ModModifications.modify('dev.latvian.mods.kubejs.plugin.ClassFilter', c => c.method('a').before('x'))",
+                "kubejs_slashes", "ModModifications.modify('dev/latvian/mods/rhino/Context', c => c.method('a').before('x'))");
 
         for (Map.Entry<String, String> escape : escapes.entrySet()) {
             Path escapeDir = Files.createTempDirectory("modmods-escape");
             Files.writeString(escapeDir.resolve(escape.getKey() + ".js"),
-                    escape.getValue() + "\nModModifications.modify('escaped." + escape.getKey() + "', c => {})");
+                    escape.getValue() + "\nModModifications.modify('escaped." + escape.getKey() + "', c => c.method('a').before('x'))");
             Map<String, List<Hook>> got = ScriptLoader.load(escapeDir);
-            System.out.println((got.isEmpty() ? "blocked " : "ESCAPED ") + escape.getKey());
-            escaped |= !got.isEmpty();
+            // A refused modify only skips its own block, so the line after it still runs
+            boolean refusedBlock = escape.getKey().startsWith("kubejs");
+            boolean blocked = refusedBlock ? got.keySet().equals(Set.of("escaped." + escape.getKey())) : got.isEmpty();
+            System.out.println((blocked ? "blocked " : "ESCAPED ") + escape.getKey());
+            escaped |= !blocked;
         }
 
         assert !escaped : "a launch script broke out";
@@ -173,7 +177,9 @@ public final class SelfCheck {
         System.out.println("Self-check passed. Warnings shown to the user:");
         warnings.forEach(w -> System.out.println("  " + w));
 
+        checkMistakes();
         checkEdgeCases();
+        checkFields();
         checkTooLarge();
         checkEnums();
         System.out.println("Edge cases passed");
@@ -207,6 +213,42 @@ public final class SelfCheck {
     private static String outcome(Map<String, List<Hook>> hooks, int index) {
         String className = hooks.keySet().iterator().next();
         return Hooks.outcome(className, hooks.get(className).get(index));
+    }
+
+    private static void checkMistakes() throws Exception {
+        warnings.clear();
+        Map<String, List<Hook>> hooks = load("""
+                ModModifications.modify('a.Good', cls => {
+                    cls.method('one', 'test:one')
+                    cls.method('two')
+                    cls.method('three').before('three')
+                })
+                ModModifications.modify('a.Bad', cls => {
+                    cls.method('kept_out').before('x')
+                    cls.method('four').before('x', 'y')
+                })
+                ModModifications.modify('a.Unknown', cls => {
+                    cls.method('five').befor('x')
+                })
+                ModModifications.modify('a.Last', cls => cls.method('six').after('six'))
+                """);
+
+        assert hooks.keySet().equals(Set.of("a.Good", "a.Last")) : hooks;
+        assert hooks.get("a.Good").size() == 1 : hooks;
+        assert warnings.size() == 4 : warnings;
+        assert warnings.get(0).equals("mod_modifications/edge.js line 2: method(...) only takes the method's name,"
+                + " so write method('one').before('test:one'), or use another hook") : warnings;
+        assert warnings.get(1).contains("line 3: method('two') does nothing without a hook") : warnings;
+        assert warnings.get(2).equals("mod_modifications/edge.js line 8: skipped the changes to a.Bad: before(...) was given the wrong values") : warnings;
+        assert warnings.get(3).contains("line 11: skipped the changes to a.Unknown: ") && warnings.get(3).contains("befor") : warnings;
+        warnings.forEach(w -> System.out.println("  " + w));
+
+        // Only mistakes in normal scripts go away on /reload
+        Hooks.warnOnce("run warning");
+        Hooks.warnOnce("run warning");
+        assert Hooks.warnings().stream().filter("run warning"::equals).count() == 1 : Hooks.warnings();
+        Hooks.scriptsReloaded();
+        assert !Hooks.warnings().contains("run warning") && Hooks.warnings().contains(warnings.get(0)) : Hooks.warnings();
     }
 
     private static void checkEdgeCases() throws Exception {
@@ -278,6 +320,87 @@ public final class SelfCheck {
 
         assert load("function f() { return f() + 1 }; f()").isEmpty();
         assert warnings.stream().anyMatch(w -> w.contains("calls itself forever")) : warnings;
+    }
+
+    private static void checkFields() throws Exception {
+        Map<String, List<Hook>> hooks = load("""
+                ModModifications.modify('com.wizardg.mmtest.Sample', cls => {
+                    cls.method('fields').readField('total', 'read_total').at(1).writeField('total', 'write_total')
+                    cls.method('fields').readField('capacity', 'read_a').at(1).readField('capacity', 'read_b').at(1)
+                    cls.method('fields').writeField('capacity', 'write_a').writeField('capacity', 'write_b')
+                    cls.method('fields').writeField('tag', 'tag').readField('tag', 'wrong_tag').at(1)
+                    cls.method('addPower').readField('power', 'power').writeField('power', 'keep')
+                    cls.method('fields').readField('power', 'unused')
+                    cls.method('fields').writeField('capacity', 'too_high').at(2)
+                })
+                """);
+        List<String> ran = new ArrayList<>();
+        warnings.clear();
+
+        Hooks.setHandler(new Hooks.Handler() {
+            @Override
+            public Object[] before(String id, Object self, Object[] a) {
+                return null;
+            }
+
+            @Override
+            public Object after(String id, Object self, Object[] a, Object result) {
+                return result;
+            }
+
+            @Override
+            public Object[] call(String id, Object self, Object[] outer, Object target, Object[] a) {
+                return null;
+            }
+
+            @Override
+            public Object afterCall(String id, Object self, Object[] outer, Object target, Object[] a, Object result) {
+                assert a.length == 0 && outer.length > 0;
+                String holder = target == null ? "static" : target == self ? "self" : "other";
+                ran.add(id + " " + holder + " " + result);
+
+                return switch (id) {
+                    case "read_total" -> 100.0;
+                    case "read_a" -> 50.0;
+                    case "read_b" -> (int) result + 1;
+                    case "write_a" -> (int) result * 2;
+                    case "write_b" -> (int) result + 3;
+                    case "tag" -> new StringBuilder("new");
+                    case "wrong_tag" -> 5.0;
+                    case "power" -> 10;
+                    default -> result;
+                };
+            }
+
+            @Override
+            public void warn(String message) {
+                warnings.add(message);
+            }
+        });
+
+        Class<?> type = modify(hooks);
+        Object sample = type.getConstructor().newInstance();
+        Object other = type.getConstructor().newInstance();
+        Object result = type.getMethod("fields", type, int.class).invoke(sample, other, 4);
+
+        // (50 + 1 + 4) x2 + 3 = 113, and the total starts from 100
+        assert result.equals("113anew104") : result + " " + ran;
+        assert ran.equals(List.of("read_total static 0", "write_total static 104", "read_a self 1000", "read_b self 50",
+                "write_a other 55", "write_b other 110", "wrong_tag self a", "tag other a4")) : ran;
+        assert type.getField("capacity").getInt(sample) == 1000 : "reading must not change the field";
+        assert type.getField("capacity").getInt(other) == 113 && type.getField("total").getLong(null) == 104;
+
+        type.getMethod("addPower", double.class).invoke(sample, 1.5);
+        assert type.getField("power").getDouble(sample) == 11.5 : type.getField("power").getDouble(sample);
+
+        assert outcome(hooks, 10).contains("doesn't contain") : outcome(hooks, 10);
+        assert outcome(hooks, 11).contains("only has 1") : outcome(hooks, 11);
+        for (int i = 0; i < 10; i++) assert Hooks.APPLIED.equals(outcome(hooks, i)) : i + " " + outcome(hooks, i);
+        assert warnings.stream().anyMatch(w -> w.contains("'wrong_tag' gave java.lang.Double")) : warnings;
+
+        for (String bad : List.of("method('<init>').readField('a', 'x')", "method('m').readField('', 'x')", "method('m').writeField('a')")) {
+            assert load("ModModifications.modify('a.B', c => c." + bad + ")").isEmpty() : bad;
+        }
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

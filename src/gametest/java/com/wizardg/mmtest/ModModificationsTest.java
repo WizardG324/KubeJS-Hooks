@@ -6,8 +6,14 @@ import appeng.api.config.Settings;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.blockentity.misc.CondenserBlockEntity;
+import com.mojang.authlib.GameProfile;
 import com.wizardg.modmodifications.core.Hooks;
 import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Function;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
@@ -15,16 +21,22 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.server.players.ServerOpListEntry;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
@@ -89,6 +101,19 @@ public final class ModModificationsTest {
     }
 
     @GameTest(template = "empty")
+    public static void fieldsAndData(GameTestHelper helper) {
+        Machine first = new Machine();
+        Machine second = new Machine();
+        String ran = first.tick() + " " + first.tick() + " " + second.tick() + " " + first.tick() + " " + first.tick();
+        helper.assertTrue(ran.equals("1 3 1 5 5"), "each machine speeds up by itself and stops at 5, got " + ran);
+
+        int firstStatic = Machine.staticTick();
+        int secondStatic = Machine.staticTick();
+        helper.assertTrue(firstStatic == 311 && secondStatic == 322, "values kept on a class, got " + firstStatic + " and " + secondStatic);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void newCondenserMode(GameTestHelper helper) {
         BlockPos pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, BuiltInRegistries.BLOCK.get(ResourceLocation.parse("ae2:condenser")));
@@ -133,21 +158,133 @@ public final class ModModificationsTest {
         contains(helper, run(helper, "find CondenserBlockEntity"), "addPower(double): void");
         String method = run(helper, "find CondenserBlockEntity$FluidHandler#fill");
         contains(helper, method, "addPower");
-        contains(helper, method, "fixed values: 0, 1000");
+        contains(helper, method, "fixed values: 0 [replace], 1000 [replace]");
+        contains(helper, run(helper, "find com.wizardg.mmtest.Machine#tick"), "reads fields: progress (x2), globalSpeed");
+        contains(helper, run(helper, "find com.wizardg.mmtest.Machine#tick"), "writes fields: progress\n");
+        contains(helper, run(helper, "find com.wizardg.mmtest.Machine"), "fields: static globalSpeed: int, progress: int");
+        contains(helper, run(helper, "find com.wizardg.mmtest.Machine#tick"), "tick(): int [before] [after]");
+        contains(helper, run(helper, "find com.wizardg.mmtest.Secrets#<init>"), "<init>(): void\n");
+
+        contains(helper, copied(helper, "find com.wizardg.mmtest.Machine"), "event.access(event.self).get('progress')");
+        contains(helper, copied(helper, "find com.wizardg.mmtest.Machine"),
+                "event.access(Java.loadClass('com.wizardg.mmtest.Machine')).get('globalSpeed')");
+        contains(helper, copied(helper, "find com.wizardg.mmtest.Machine#tick"), """
+                // In kubejs/mod_modifications, needs a restart
+                ModModifications.modify('com.wizardg.mmtest.Machine', cls => {
+                    cls.method('tick').writeField('progress', 'Machine_tick_write_progress')
+                })
+
+                // In kubejs/server_scripts
+                ModModifications.on('Machine_tick_write_progress', event => {
+                    // event.result is int
+                })
+                """);
+        String fill = copied(helper, "find CondenserBlockEntity$FluidHandler#fill");
+        contains(helper, fill, ".call('addPower', 'CondenserBlockEntity_FluidHandler_fill_call_addPower')");
+        contains(helper, fill, "// event.args[0] is double");
+        contains(helper, fill, ".afterCall('addPower', ");
+        contains(helper, fill, ".constant(1000, 'CondenserBlockEntity_FluidHandler_fill_constant_1000')");
+        contains(helper, fill, "cls.method('fill').replace(1000, 1000)");
         contains(helper, status, "NETHER_STAR new enum value (ae2_new_mode.js): applied");
         contains(helper, run(helper, "find CondenserOutput"), "enum values: TRASH, MATTER_BALLS, SINGULARITY");
         contains(helper, run(helper, "find NoSuchThing"), "No mod class matches");
+        contains(helper, run(helper, "find CondenserBlockEntity#NoSuchThing"), "No method matches 'NoSuchThing'");
+
+        // Every method has to be on one of the pages
+        String stack = "find net.minecraft.world.item.ItemStack";
+        String first = run(helper, stack);
+        contains(helper, first, "Page 1 of ");
+        contains(helper, first, " [next]");
+        int pages = Integer.parseInt(first.replaceAll("(?s).*Page 1 of (\\d+).*", "$1"));
+        StringBuilder all = new StringBuilder(first);
+        for (int page = 2; page <= pages; page++) all.append(run(helper, stack + " " + page));
+
+        for (Method declared : ItemStack.class.getDeclaredMethods()) {
+            // Methods with a $ are added by mixins, which find doesn't show
+            if (!declared.isBridge() && !declared.getName().contains("$")) contains(helper, all.toString(), "  " + declared.getName() + "(");
+        }
+
+        contains(helper, run(helper, stack + " 9999"), "Page " + pages + " of " + pages + " [previous] or");
+        contains(helper, run(helper, stack + "#DAMAGE"), "getDamageValue(): int");
+        contains(helper, run(helper, stack + "#e 2"), " or type more of the name");
+        contains(helper, run(helper, "find blockentity 2"), "Page 2 of ");
         helper.succeed();
     }
 
     private static String run(GameTestHelper helper, String command) {
+        return run(helper, command, message -> message.getString() + "\n");
+    }
+
+    @SuppressWarnings("unchecked")
+    @GameTest(template = "empty")
+    public static void warnings(GameTestHelper helper) throws ReflectiveOperationException {
+        String warnings = run(helper, "warnings");
+        contains(helper, warnings, "write method('describe').before('test:no_type')");
+        contains(helper, warnings, "method('describe') does nothing without a hook");
+        contains(helper, warnings, "some.missing.Mod doesn't exist");
+        contains(helper, run(helper, "status"), "describe after 'test:still_works' (test.js)");
+
+        // KubeJS stops test players from joining, so this one only records its chat
+        StringBuilder chat = new StringBuilder();
+        MinecraftServer server = helper.getLevel().getServer();
+        GameProfile profile = new GameProfile(UUID.randomUUID(), "chat-tester");
+
+        ServerPlayer player = new ServerPlayer(server, helper.getLevel(), profile, ClientInformation.createDefault()) {
+            @Override
+            public void sendSystemMessage(Component message) {
+                chat.append(message.getString()).append('\n');
+            }
+        };
+
+        Field playerList = PlayerList.class.getDeclaredField("players");
+        playerList.setAccessible(true);
+        List<ServerPlayer> online = (List<ServerPlayer>) playerList.get(server.getPlayerList());
+        Method loggedIn = Class.forName("com.wizardg.modmodifications.WarningChat").getDeclaredMethod("loggedIn", PlayerEvent.PlayerLoggedInEvent.class);
+        loggedIn.setAccessible(true);
+        online.add(player);
+
+        try {
+            loggedIn.invoke(null, new PlayerEvent.PlayerLoggedInEvent(player));
+            Hooks.warnOnce("not an operator");
+            helper.assertTrue(chat.isEmpty(), "only operators should see warnings");
+
+            server.getPlayerList().getOps().add(new ServerOpListEntry(profile, 4, false));
+            loggedIn.invoke(null, new PlayerEvent.PlayerLoggedInEvent(player));
+            Hooks.warnOnce("found while playing");
+        } finally {
+            online.remove(player);
+            server.getPlayerList().getOps().remove(profile);
+        }
+
+        LOGGER.info("Chat for an operator:\n{}", chat);
+        contains(helper, chat.toString(), " warnings, click to show");
+        contains(helper, chat.toString(), "[KubeJS Hooks] found while playing");
+        contains(helper, run(helper, "warnings"), "found while playing");
+        helper.succeed();
+    }
+
+    // Everything the command's output copies when clicked
+    private static String copied(GameTestHelper helper, String command) {
+        return run(helper, command, message -> {
+            StringBuilder scripts = new StringBuilder();
+
+            for (Component part : message.toFlatList()) {
+                ClickEvent click = part.getStyle().getClickEvent();
+                if (click != null && click.getAction() == ClickEvent.Action.COPY_TO_CLIPBOARD) scripts.append(click.getValue()).append('\n');
+            }
+
+            return scripts.toString();
+        });
+    }
+
+    private static String run(GameTestHelper helper, String command, Function<Component, String> reader) {
         StringBuilder output = new StringBuilder();
         MinecraftServer server = helper.getLevel().getServer();
 
         CommandSourceStack source = server.createCommandSourceStack().withPermission(2).withSource(new CommandSource() {
             @Override
             public void sendSystemMessage(Component message) {
-                output.append(message.getString()).append('\n');
+                output.append(reader.apply(message));
             }
 
             @Override

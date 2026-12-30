@@ -10,4 +10,14 @@ ModModifications.modify('appeng.blockentity.misc.CondenserBlockEntity$FluidHandl
 })
 
 ModModifications.modify('com.wizardg.mmtest.Secrets', cls => cls.method('describe').after('test:file'))
+ModModifications.modify('com.wizardg.mmtest.Machine', cls => {
+    cls.method('tick').readField('globalSpeed', 'test:speed').writeField('progress', 'test:progress')
+    cls.method('staticTick').after('test:static_tick')
+})
+// Two mistakes, the third line must still work
+ModModifications.modify('com.wizardg.mmtest.Secrets', cls => {
+    cls.method('describe', 'test:no_type')
+    cls.method('describe')
+    cls.method('describe').after('test:still_works')
+})
 ModModifications.modify('some.missing.Mod', cls => cls.method('a').before('test:missing'))

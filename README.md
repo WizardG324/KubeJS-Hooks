@@ -1,6 +1,13 @@
 # KubeJS Hooks
 
-Change how other mods behave from KubeJS scripts. Minecraft 1.21.1, NeoForge, KubeJS 7.
+Change how other mods behave from KubeJS scripts, on NeoForge.
+
+| Minecraft | KubeJS | Code |
+|---|---|---|
+| 1.21.1 | 7 | `master` (this branch) |
+| 26.1.2 | 8 | `26.1.2` branch (in progress) |
+
+This README and the examples cover both versions.
 
 There are two halves:
 
@@ -17,6 +24,8 @@ ModModifications.modify('some.mod.ClassName', cls => {
     cls.method('getThing').after('my_other_hook')
     cls.method('doThing').call('helper', 'my_call_hook')
     cls.method('doThing').afterCall('helper', 'my_result_hook')
+    cls.method('doThing').readField('maxPower', 'my_read_hook')
+    cls.method('doThing').writeField('power', 'my_write_hook')
     cls.method('doThing').constant(256, 'my_constant_hook')
     cls.method('<init>').replace(1000, 5000)
 })
@@ -27,11 +36,15 @@ ModModifications.modify('some.mod.ClassName', cls => {
 | `before(id)` | before the method | change `event.args`, or `event.cancel(value)` to skip it |
 | `after(id)` | when the method returns (not if a `before` hook cancelled it) | change `event.result` |
 | `afterCall(name, id)` | just after that call returns (not if a `call` hook skipped it) | change `event.result` |
+| `readField(name, id)` | when the method reads that field | change `event.result`, the value it gets. The field itself stays the same |
+| `writeField(name, id)` | just before the method sets that field | change `event.result`, the new value |
 | `constant(value, id)` | when the method uses that fixed number or text | change `event.result` |
 | `replace(value, new)` | at launch, no event needed | swap a fixed number or text; the only one that works in constructors (`<init>`) and static setup (`<clinit>`) |
 | `call(name, id)` | just before the method calls `name` | change that call's `event.args`, or `event.cancel(value)` to skip it |
 
-- `call`, `afterCall`, `constant` and `replace` affect every match in the method. Add `.at(2)` straight after one to change only the 2nd match: `cls.method('fill').replace(1000, 500).at(2)`. `find` shows how many there are, like `1000 (x3)`.
+- `call`, `afterCall`, `readField`, `writeField`, `constant` and `replace` affect every match in the method. Add `.at(2)` straight after one to change only the 2nd match: `cls.method('fill').replace(1000, 500).at(2)`. `find` shows how many there are, like `1000 (x3)`.
+- Field hooks only cover the method you pick. To change a field everywhere, hook each method that uses it.
+- A field that's `static final` with a fixed number or text is built into the methods using it, so use `constant` or `replace` for those.
 - Use `$` for a class inside a class: `Outer$Inner`.
 - A plain name matches every method with that name. Add the descriptor to pick one: `'fill(II)V'`.
 
@@ -62,7 +75,7 @@ ModModifications.on('my_hook', event => {
 })
 ```
 
-`event.self` is the object the method belongs to. `call` and `afterCall` hooks also have `event.methodArgs` (the surrounding method's values) and `event.target` (what the call is made on).
+`event.self` is the object the method belongs to. `call`, `afterCall` and field hooks also have `event.methodArgs` (the surrounding method's values) and `event.target` (what the call is made on, or the object holding the field).
 
 ### Private fields and methods
 
@@ -74,12 +87,34 @@ machine.call('setStoredPower', 50)
 
 `event.access(...)` works on any object. Pass a class from `Java.loadClass` to reach static fields and methods.
 
+### Remembering values
+
+`event.data(object)` keeps your own values for an object, such as a counter for each machine:
+
+```js
+ModModifications.on('my_tick', event => {
+    const data = event.data(event.self)
+    data.ticks = (data.ticks || 0) + 1
+})
+```
+
+- Every hook on the same side sees the same values, and they survive `/reload`.
+- They aren't saved. They're gone once the machine or entity unloads or the world closes.
+- They belong to that exact object. Item stacks are copied all the time, so values kept for one get lost.
+- Static methods have no `event.self`. Use a class from `Java.loadClass` instead.
+
 ## Commands
 
-Both need operator permission (cheats on).
+They need operator permission (cheats on).
 
-- `/modmodifications find <name>` searches mod classes by part of their name, then lists the methods. Click a method to see what it calls and which fixed values it has, then click again to copy it for a script. `Class#method` goes straight to a method.
+- `/modmodifications find <name>` searches mod classes by part of their name, then lists the fields and methods. `Class#method` goes straight to a method.
+  - Long lists are split into pages. Click `[next]`, or put the page number at the end, like `ItemStack 2`.
+  - Part of a method's name works too, so `ItemStack#damage` lists every method with "damage" in its name.
+  - Click a method to see its calls, fields and fixed values. Click any of those, or `[before]`, `[after]` and `[replace]`, to copy a ready-made script for that hook.
+  - The copied script has two parts, one for each folder. The comments say which goes where, and what type of value you get.
+  - Click a field in a class to copy how to read it in an event.
 - `/modmodifications status` shows whether each hook was applied, skipped (and why), or is waiting for the game to use that class.
+- `/modmodifications warnings` lists mistakes found in your scripts, with the line they're on.
 
 ## Safety
 
@@ -104,7 +139,14 @@ These checks lower the risk, but they can't make an untrusted script safe.
 - The `mod_modifications` folder supports `const`, `let`, arrow functions and template strings, but not every newer JavaScript feature. It can't use Java classes.
 - Hooks depend on the other mod's code, so check them after updating that mod.
 
-Mistakes such as a wrong class or method name are skipped and shown as warnings in `logs/kubejs/startup.log` or `logs/latest.log`.
+## Mistakes in scripts
+
+A mistake never stops the game from loading. The hook or `modify` block it's in is skipped, and everything else still works. A syntax error skips the whole file.
+
+- Operators get a message in chat when they join. Click it, or run `/modmodifications warnings`, to see what's wrong.
+- Mistakes found while playing, such as a value of the wrong type, show in chat straight away. `/reload` clears them, and they come back if they're not fixed.
+- Everything is also in `logs/kubejs/startup.log` or `logs/latest.log`.
+- KubeJS's `hideServerScriptErrors` setting hides the chat messages too.
 
 ## Building and testing
 

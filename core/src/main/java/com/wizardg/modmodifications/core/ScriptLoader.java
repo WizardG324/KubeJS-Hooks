@@ -8,8 +8,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.script.ScriptEngine;
+import org.openjdk.nashorn.api.scripting.NashornException;
 import org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory;
 
 // Reads kubejs/mod_modifications/*.js with Nashorn, which NeoForge ships, because KubeJS isn't loaded yet
@@ -25,11 +28,40 @@ public final class ScriptLoader {
         }
 
         public void modify(String className, Consumer<ClassModification> callback) {
-            String name = className.replace('/', '.');
-            if (Hooks.isProtected(name)) throw new IllegalArgumentException(name + " can't be modified, to keep scripts safe");
+            List<Hook> own = new ArrayList<>();
 
-            callback.accept(new ClassModification(hooks.computeIfAbsent(name, k -> new ArrayList<>()), source));
+            // A mistake only skips its own block, so the rest of the file still works
+            try {
+                String name = className.replace('/', '.');
+                if (Hooks.isProtected(name)) throw new IllegalArgumentException(name + " can't be modified, to keep scripts safe");
+
+                ClassModification modification = new ClassModification(own, source);
+                callback.accept(modification);
+                modification.warnUnused();
+                if (!own.isEmpty()) hooks.computeIfAbsent(name, k -> new ArrayList<>()).addAll(own);
+            } catch (RuntimeException e) {
+                warn(source, line(e), "skipped the changes to " + className + ": " + explain(e));
+            }
         }
+    }
+
+    // Nashorn describes a call with the wrong values by its Java internals
+    private static final Pattern WRONG_VALUES = Pattern.compile("(?s).*Can not invoke method \\[.*?(\\w+)\\([^()]*\\).*");
+
+    static void warn(String source, int line, String message) {
+        Hooks.warn("mod_modifications/" + source + (line > 0 ? " line " + line : "") + ": " + message);
+    }
+
+    // The script line something happened on, or 0
+    static int line(Throwable error) {
+        StackTraceElement[] frames = NashornException.getScriptFrames(error);
+        return frames.length == 0 ? 0 : frames[0].getLineNumber();
+    }
+
+    private static String explain(RuntimeException error) {
+        String message = String.valueOf(error.getMessage());
+        Matcher matcher = WRONG_VALUES.matcher(message);
+        return matcher.matches() ? matcher.group(1) + "(...) was given the wrong values" : message;
     }
 
     // Nashorn built-ins that could fetch scripts, close the game, or hand out an engine without the filter
