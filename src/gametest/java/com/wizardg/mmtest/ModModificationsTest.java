@@ -215,6 +215,22 @@ public final class ModModificationsTest {
         return run(helper, command, message -> message.getString() + "\n");
     }
 
+    @GameTest(template = "empty")
+    public static void unbreakableTools(GameTestHelper helper) {
+        for (Item tool : List.of(Items.DIAMOND_PICKAXE, Items.IRON_SWORD, Items.BOW, Items.SHEARS)) {
+            helper.assertTrue(damageTaken(helper, tool) == 0, tool + " should be unbreakable");
+        }
+
+        helper.assertTrue(damageTaken(helper, Items.IRON_CHESTPLATE) == 5, "armor isn't a tool, so it should still take damage");
+        helper.succeed();
+    }
+
+    private static int damageTaken(GameTestHelper helper, Item item) {
+        ItemStack stack = new ItemStack(item);
+        stack.hurtAndBreak(5, helper.getLevel(), null, broken -> {});
+        return stack.getDamageValue();
+    }
+
     @SuppressWarnings("unchecked")
     @GameTest(template = "empty")
     public static void warnings(GameTestHelper helper) throws ReflectiveOperationException {

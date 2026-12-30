@@ -14,7 +14,11 @@ There are two halves:
 1. **`kubejs/mod_modifications/*.js`** says *where* to hook in. It's read while the game launches, so changes need a **full restart**.
 2. **`ModModifications.on(...)`** in your normal scripts says *what* to do. In server scripts, changes only need **`/reload`**.
 
-`examples/` has two working AE2 examples: custom Matter Condenser values for items and fluids, and a new condenser mode that makes nether stars.
+`examples/` has working examples. Copy the files with the same name from each folder:
+
+- `unbreakable_tools`: tools never take damage and say Unbreakable in their tooltip. Needs no other mods.
+- `ae2` and `ae2_condenser`: custom values for items and fluids in AE2's Matter Condenser.
+- `ae2_new_mode`: a new condenser mode that makes nether stars.
 
 ## Where to hook in
 
