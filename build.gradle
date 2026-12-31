@@ -86,7 +86,7 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
         into "${dir}/mods"
     }
     def scripts = tasks.register("${run}Scripts", Sync) {
-        from 'examples'
+        from 'examples/1.21.1'
         from 'gametest-kubejs'
         into "${dir}/kubejs"
     }

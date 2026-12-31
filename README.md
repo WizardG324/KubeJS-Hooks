@@ -7,17 +7,17 @@ Change how other mods behave from KubeJS scripts, on NeoForge.
 | 1.21.1 | 7 | `master` (this branch) |
 | 26.1.2 | 8 | `26.1.2` branch (in progress) |
 
-This README and the examples cover both versions.
+This README covers both versions, and `examples/` has a folder for each.
 
 There are two halves:
 
 1. **`kubejs/mod_modifications/*.js`** says *where* to hook in. It's read while the game launches, so changes need a **full restart**.
 2. **`ModModifications.on(...)`** in your normal scripts says *what* to do. In server scripts, changes only need **`/reload`**.
 
-`examples/` has working examples. Copy the files with the same name from each folder:
+[`examples/1.21.1`](examples/1.21.1) and [`examples/26.1.2`](examples/26.1.2) have working examples. Open the one for your Minecraft version, then copy the files with the same name from each folder inside it:
 
 - `unbreakable_tools`: tools never take damage and say Unbreakable in their tooltip. Needs no other mods.
-- `ae2` and `ae2_condenser`: custom values for items and fluids in AE2's Matter Condenser.
+- `ae2` and `ae2_condenser`: custom values for items and fluids in AE2's Matter Condenser. AE2 changed this code, so the scripts differ between versions.
 - `ae2_new_mode`: a new condenser mode that makes nether stars.
 
 ## Where to hook in
