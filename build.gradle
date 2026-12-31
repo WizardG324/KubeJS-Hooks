@@ -1,12 +1,12 @@
 plugins {
     id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.141'
+    id 'net.neoforged.moddev' version '2.0.150'
 }
 
 group = mod_group_id
 version = mod_version
 base.archivesName = "kubejs-hooks-${minecraft_version}"
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 repositories {
     maven {
@@ -64,6 +64,7 @@ dependencies {
     testMods "curse.maven:rhino-416294:${rhino_file}"
     testMods "curse.maven:applied-energistics-2-223794:${ae2_file}"
     testMods "curse.maven:guideme-1173950:${guideme_file}"
+    testMods "curse.maven:better-advanced-tooltips-1637623:${bat_file}"
 }
 
 processResources {
@@ -86,7 +87,6 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
         into "${dir}/mods"
     }
     def scripts = tasks.register("${run}Scripts", Sync) {
-        from 'examples'
         from 'gametest-kubejs'
         into "${dir}/kubejs"
     }

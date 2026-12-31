@@ -12,15 +12,15 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -64,17 +64,17 @@ public final class ClientTest {
         if (step == 0 && minecraft.screen instanceof TitleScreen) {
             step = 1;
             minecraft.createWorldOpenFlows().createFreshLevel("mmtest",
-                    new LevelSettings("mmtest", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), WorldDataConfiguration.DEFAULT),
+                    new LevelSettings("mmtest", GameType.CREATIVE, new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true, WorldDataConfiguration.DEFAULT),
                     new WorldOptions(1, false, false),
-                    registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
+                    registries -> registries.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
                     minecraft.screen);
         } else if (step == 1 && minecraft.player != null && minecraft.screen == null) {
             step = 2;
             pos = minecraft.player.blockPosition().above(3);
             minecraft.getSingleplayerServer().execute(() -> {
                 ServerPlayer player = minecraft.getSingleplayerServer().getPlayerList().getPlayers().getFirst();
-                player.level().setBlockAndUpdate(pos, BuiltInRegistries.BLOCK.get(id("ae2:condenser")).defaultBlockState());
-                condenser(player).getInternalInventory().setItemDirect(2, new ItemStack(BuiltInRegistries.ITEM.get(id("ae2:cell_component_16k"))));
+                player.level().setBlockAndUpdate(pos, BuiltInRegistries.BLOCK.getValue(id("ae2:condenser")).defaultBlockState());
+                condenser(player).getInternalInventory().setItemDirect(2, new ItemStack(BuiltInRegistries.ITEM.getValue(id("ae2:cell_component_16k"))));
             });
         } else if (step == 2 && minecraft.level.getBlockEntity(pos) instanceof CondenserBlockEntity) {
             // Only once the client knows about the block, or the screen can't open
@@ -94,7 +94,7 @@ public final class ClientTest {
             if (!mode.name().equals(MODE)) {
                 check(!tooltip.contains(TOOLTIP), "other modes keep their tooltip");
                 check(seen.size() <= CondenserOutput.values().length, "the button reaches the new mode, got " + seen);
-                button.onPress();
+                button.onPress(new KeyEvent(0, 0, 0));
                 wait = 10;
                 return;
             }
@@ -110,7 +110,7 @@ public final class ClientTest {
             LOGGER.info("Made {}", made);
             step = 5;
             wait = 20;
-            Screenshot.grab(minecraft.gameDirectory, "mmtest.png", minecraft.getMainRenderTarget(), message -> { });
+            Screenshot.grab(minecraft.gameDirectory, "mmtest.png", minecraft.getMainRenderTarget(), 1, message -> { });
         } else if (step == 5) {
             LOGGER.info("CLIENT TEST PASSED, modes {}", seen);
             step = 6;
@@ -126,8 +126,8 @@ public final class ClientTest {
         return (CondenserBlockEntity) player.level().getBlockEntity(pos);
     }
 
-    private static ResourceLocation id(String id) {
-        return ResourceLocation.parse(id);
+    private static Identifier id(String id) {
+        return Identifier.parse(id);
     }
 
     private static void check(boolean passed, String what) {

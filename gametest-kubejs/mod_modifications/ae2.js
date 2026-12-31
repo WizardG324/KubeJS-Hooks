@@ -1,14 +1,14 @@
 // Where to hook in, read while the game launches, so changes here need a full restart
 
-// Items from hoppers, pipes and by hand
+// Items by hand
 ModModifications.modify('appeng.blockentity.misc.CondenserBlockEntity$CondenseItemHandler', cls => {
     cls.method('insertItem').call('addPower', 'ae2:condenser_item')
     cls.method('setItemDirect').call('addPower', 'ae2:condenser_item')
 })
 
-// Fluids from pipes and tanks
-ModModifications.modify('appeng.blockentity.misc.CondenserBlockEntity$FluidHandler', cls => {
-    cls.method('fill').call('addPower', 'ae2:condenser_fluid')
+// Items and fluids from hoppers, pipes and tanks
+ModModifications.modify('appeng.blockentity.misc.CondenserBlockEntity$CondenseResourceHandler', cls => {
+    cls.method('insert').readField('energyFactor', 'ae2:condenser_pipe')
 })
 
 // Anything from an ME system, such as a storage bus

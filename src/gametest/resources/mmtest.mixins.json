@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "com.wizardg.mmtest.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": ["CondenserMEStorageMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

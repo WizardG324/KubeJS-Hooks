@@ -62,7 +62,7 @@ final class HookHandler implements Hooks.Handler {
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         if (server != null && server.isSameThread()) return ScriptType.SERVER;
 
-        return FMLEnvironment.dist.isClient() && Client.isMainThread() ? ScriptType.CLIENT : null;
+        return FMLEnvironment.getDist().isClient() && Client.isMainThread() ? ScriptType.CLIENT : null;
     }
 
     // Separate class so dedicated servers never load client code

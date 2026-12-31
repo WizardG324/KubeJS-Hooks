@@ -8,6 +8,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
@@ -23,8 +24,8 @@ final class WarningChat {
 
         player.sendSystemMessage(Component.literal("KubeJS Hooks has " + count + (count == 1 ? " warning" : " warnings") + ", click to show")
                 .withStyle(style -> style.withColor(ChatFormatting.YELLOW)
-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/modmodifications warnings"))
-                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("/modmodifications warnings")))));
+                        .withClickEvent(new ClickEvent.RunCommand("/modmodifications warnings"))
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("/modmodifications warnings")))));
     }
 
     // No player means everyone, which is what /reload does
@@ -48,6 +49,6 @@ final class WarningChat {
     }
 
     private static boolean canSee(ServerPlayer player) {
-        return player.hasPermissions(2) && !CommonProperties.get().hideServerScriptErrors;
+        return player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) && !CommonProperties.get().hideServerScriptErrors;
     }
 }

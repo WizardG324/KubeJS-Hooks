@@ -42,7 +42,7 @@ final class ModModificationsCommand {
 
     static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("modmodifications")
-                .requires(source -> source.hasPermission(2))
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.literal("status").executes(c -> status(c.getSource())))
                 .then(Commands.literal("warnings").executes(c -> warnings(c.getSource())))
                 .then(Commands.literal("find").then(Commands.argument("class or class#method", StringArgumentType.greedyString())
@@ -114,7 +114,7 @@ final class ModModificationsCommand {
             List<MutableComponent> lines = new ArrayList<>();
 
             for (String name : classes) {
-                lines.add(clickable(name, ClickEvent.Action.RUN_COMMAND, "/modmodifications find " + name, "Show its methods"));
+                lines.add(clickable(name, new ClickEvent.RunCommand("/modmodifications find " + name), "Show its methods"));
             }
 
             showPage(source, lines, page, query, NARROW_TIP);
@@ -183,8 +183,8 @@ final class ModModificationsCommand {
             if ((method.access & (Opcodes.ACC_BRIDGE | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) continue;
             if (!method.name.toLowerCase(Locale.ROOT).contains(lower)) continue;
 
-            lines.add(clickable("  " + describe(method), ClickEvent.Action.RUN_COMMAND,
-                    "/modmodifications find " + className + "#" + method.name + method.desc,
+            lines.add(clickable("  " + describe(method),
+                    new ClickEvent.RunCommand("/modmodifications find " + className + "#" + method.name + method.desc),
                     "Show what you can hook in it"));
         }
 
@@ -228,8 +228,8 @@ final class ModModificationsCommand {
     }
 
     private static MutableComponent pageButton(String name, String query, int page) {
-        return Component.literal(" ").append(clickable("[" + name + "]", ClickEvent.Action.RUN_COMMAND,
-                "/modmodifications find " + query + " " + page, "Go to page " + page).withStyle(ChatFormatting.AQUA));
+        return Component.literal(" ").append(clickable("[" + name + "]",
+                new ClickEvent.RunCommand("/modmodifications find " + query + " " + page), "Go to page " + page).withStyle(ChatFormatting.AQUA));
     }
 
     private static void describeMethod(CommandSourceStack source, MethodNode method, HookScripts scripts) {
@@ -352,12 +352,12 @@ final class ModModificationsCommand {
     }
 
     private static MutableComponent copyable(String text, String script, String hover) {
-        return clickable(text, ClickEvent.Action.COPY_TO_CLIPBOARD, script, hover);
+        return clickable(text, new ClickEvent.CopyToClipboard(script), hover);
     }
 
-    private static MutableComponent clickable(String text, ClickEvent.Action action, String value, String hover) {
-        return Component.literal(text).withStyle(style -> style.withClickEvent(new ClickEvent(action, value))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hover))));
+    private static MutableComponent clickable(String text, ClickEvent click, String hover) {
+        return Component.literal(text).withStyle(style -> style.withClickEvent(click)
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(hover))));
     }
 
     private static void line(CommandSourceStack source, Component text) {

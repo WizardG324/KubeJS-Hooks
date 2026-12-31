@@ -1,6 +1,7 @@
 package com.wizardg.modmodifications.core;
 
 import java.io.IOException;
+import java.lang.constant.ClassDesc;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,6 +34,8 @@ public final class ScriptLoader {
             // A mistake only skips its own block, so the rest of the file still works
             try {
                 String name = className.replace('/', '.');
+                // NeoForge crashes on names that can't be a class
+                ClassDesc.of(name);
                 if (Hooks.isProtected(name)) throw new IllegalArgumentException(name + " can't be modified, to keep scripts safe");
 
                 ClassModification modification = new ClassModification(own, source);

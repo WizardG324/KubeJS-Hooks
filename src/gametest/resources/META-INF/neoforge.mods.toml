@@ -5,3 +5,6 @@ license = "MIT"
 [[mods]]
 modId = "mmtest"
 version = "1"
+
+[[mixins]]
+config = "mmtest.mixins.json"

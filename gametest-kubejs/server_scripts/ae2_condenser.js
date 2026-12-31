@@ -10,8 +10,9 @@ ModModifications.on('ae2:condenser_item', event => {
     event.args[0] *= condenserValue(event.methodArgs[1].id)
 })
 
-ModModifications.on('ae2:condenser_fluid', event => {
-    event.args[0] *= condenserValue(event.methodArgs[0].fluid.id)
+ModModifications.on('ae2:condenser_pipe', event => {
+    const resource = event.methodArgs[0]
+    event.result *= condenserValue((resource.item ?? resource.fluid).id)
 })
 
 ModModifications.on('ae2:condenser_me', event => {

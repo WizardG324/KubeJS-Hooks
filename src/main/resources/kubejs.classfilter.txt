@@ -1,0 +1,7 @@
+# Block classes that malicious scripts could use
+- javax.script
+- com.mojang.realmsclient
+- oshi
+- org.codehaus.plexus
+- org.jline
+- net.minecraft.util.Util

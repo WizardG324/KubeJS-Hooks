@@ -39,11 +39,29 @@ const countEscapes = event => {
         'files in nested containers': () => secrets.get('NESTED').get('a').get()[0].exists(),
         'class KubeJS blocks': () => event.access(secrets.get('KUBEJS_BLOCKED')),
         'file': () => event.access(secrets.get('FILE')).call('exists'),
+        'script engines': () => Java.loadClass('javax.script.ScriptEngineManager'),
         'kubejs internals': () => event.access(event).get('id'),
         'kubejs filter': () => event.access(event.access(event).call('getClass')).get('id')
     }
 
-    return Object.keys(attempts).filter(name => escapes(name, attempts[name])).length
+    // A class that's only missing would throw too, so the reason has to match
+    const loadable = [
+        'com.mojang.realmsclient.client.FileDownload',
+        'oshi.util.ExecutingCommand',
+        'org.codehaus.plexus.util.cli.CommandLineUtils',
+        'org.jline.utils.ExecHelper',
+        'net.minecraft.util.Util'
+    ].filter(name => {
+        try {
+            Java.loadClass(name)
+        } catch (e) {
+            if (`${e}`.includes('not allowed by class filter')) return false
+        }
+        console.warn(`ESCAPED ${name}`)
+        return true
+    })
+
+    return loadable.length + Object.keys(attempts).filter(name => escapes(name, attempts[name])).length
 }
 
 // Makes lava cost twice as much per point
